@@ -87,14 +87,14 @@ async fn start_impl(interval: Option<humantime::Duration>) -> Result<()> {
             }
             _ = timer.next() => {
                 log::info!("Timer triggered.");
-                if let Err(msg) = crate::run_once(true).await {
+                if let Err(msg) = crate::run_once(true, None, None).await {
                     log::error!("{msg}");
                 }
             }
             e = events.next() => {
                 log::info!("Net status changed.");
                 if let Some(()) = e {
-                    if let Err(msg) = crate::run_once(false).await {
+                    if let Err(msg) = crate::run_once(false, None, None).await {
                         log::error!("{msg}");
                     }
                 } else {
