@@ -62,12 +62,6 @@ struct Login {
     #[argh(option, short = 's')]
     /// 连接方式
     host: Option<NetState>,
-    #[argh(option, short = 'i')]
-    /// 认证目标 IP 或网卡名（留空则由服务端按来源 IP 判定）
-    ip: Option<String>,
-    #[argh(option, short = 'a')]
-    /// 接入控制器 ac_id（留空自动探测，探测不到时用 1）
-    ac_id: Option<i32>,
 }
 
 impl TUNetCommand for Login {
@@ -75,18 +69,7 @@ impl TUNetCommand for Login {
         let client = create_http_client().await?;
         let mut reader = SettingsReader::new()?;
         let (u, p) = reader.read_ask_full()?;
-        let mut c = TUNetConnect::new_with_suggest(self.host, client).await?;
-        let mut iface = None;
-        if let Some(spec) = &self.ip {
-            let target = resolve_target(spec)?;
-            iface = target.iface;
-            c = c.with_ip(target.ip);
-        }
-        if let Some(ac_id) = self.ac_id {
-            c = c.with_ac_id(ac_id);
-        } else if let Some(ac_id) = iface.as_deref().and_then(probe_ac_id) {
-            c = c.with_ac_id(ac_id);
-        }
+        let c = TUNetConnect::new_with_suggest(self.host, client).await?;
         let res = c.login(&u, &p).await?;
         println!("{res}");
         reader.save(&u, &p)?;
@@ -101,12 +84,6 @@ struct Logout {
     #[argh(option, short = 's')]
     /// 连接方式
     host: Option<NetState>,
-    #[argh(option, short = 'i')]
-    /// 注销目标 IP 或网卡名（留空则由服务端按来源 IP 判定）
-    ip: Option<String>,
-    #[argh(option, short = 'a')]
-    /// 接入控制器 ac_id（留空默认 1）
-    ac_id: Option<i32>,
 }
 
 impl TUNetCommand for Logout {
@@ -114,18 +91,7 @@ impl TUNetCommand for Logout {
         let client = create_http_client().await?;
         let reader = SettingsReader::new()?;
         let u = reader.read_ask_username()?;
-        let mut c = TUNetConnect::new_with_suggest(self.host, client).await?;
-        let mut iface = None;
-        if let Some(spec) = &self.ip {
-            let target = resolve_target(spec)?;
-            iface = target.iface;
-            c = c.with_ip(target.ip);
-        }
-        if let Some(ac_id) = self.ac_id {
-            c = c.with_ac_id(ac_id);
-        } else if let Some(ac_id) = iface.as_deref().and_then(probe_ac_id) {
-            c = c.with_ac_id(ac_id);
-        }
+        let c = TUNetConnect::new_with_suggest(self.host, client).await?;
         let res = c.logout(&u).await?;
         println!("{res}");
         Ok(())
@@ -138,9 +104,6 @@ struct Status {
     #[argh(option, short = 's')]
     /// 连接方式
     host: Option<NetState>,
-    #[argh(option, short = 'i')]
-    /// 查询目标网卡名或 IP（请求从该网卡发送；留空按默认路由）
-    ip: Option<String>,
     /// 输出 NUON
     #[argh(switch)]
     nuon: bool,
@@ -150,15 +113,7 @@ impl TUNetCommand for Status {
     async fn run_async(&self) -> Result<()> {
         let client = create_http_client().await?;
         let c = TUNetConnect::new_with_suggest(self.host, client).await?;
-        let f = if let Some(spec) = &self.ip {
-            let target = resolve_target(spec)?;
-            let Some(iface) = target.iface else {
-                anyhow::bail!("找不到 {spec} 对应的网卡");
-            };
-            c.flux_via_iface(&iface)?
-        } else {
-            c.flux().await?
-        };
+        let f = c.flux().await?;
         if self.nuon {
             println!(
                 "{{username:{},flux:{}b,online_time:{}ms,balance:{}}}",

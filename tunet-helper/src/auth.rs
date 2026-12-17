@@ -21,8 +21,6 @@ use crate::*;
 pub struct TUNetConnect {
     client: HttpClient,
     uri: &'static AuthConnectUri,
-    ip: String,
-    ac_id: Option<i32>,
 }
 
 pub static AUTH_BASE64: LazyLock<GeneralPurpose> = LazyLock::new(|| {
@@ -46,22 +44,7 @@ impl TUNetConnect {
     }
 
     fn new_impl(client: HttpClient, uri: &'static AuthConnectUri) -> Self {
-        Self {
-            client,
-            uri,
-            ip: String::new(),
-            ac_id: None,
-        }
-    }
-
-    pub fn with_ip(mut self, ip: impl Into<String>) -> Self {
-        self.ip = ip.into();
-        self
-    }
-
-    pub fn with_ac_id(mut self, ac_id: i32) -> Self {
-        self.ac_id = Some(ac_id);
-        self
+        Self { client, uri }
     }
 
     async fn challenge(&self, u: &str) -> NetHelperResult<String> {
@@ -70,7 +53,7 @@ impl TUNetConnect {
             &[
                 ("username", u),
                 ("double_stack", "1"),
-                ("ip", self.ip.as_str()),
+                ("ip", ""),
                 ("callback", "callback"),
             ],
         )
@@ -122,7 +105,7 @@ impl TUNetConnect {
         let encode_json = json!({
             "username": u,
             "password": p,
-            "ip": self.ip.as_str(),
+            "ip": "",
             "acid": ac_id,
             "enc_ver": "srun_bx1"
         });
@@ -134,8 +117,7 @@ impl TUNetConnect {
         let chksum = {
             let mut sha1 = Sha1::new();
             sha1.update(format!(
-                "{token}{u}{token}{password_md5}{token}{ac_id}{token}{}{token}200{token}1{token}{info}",
-                self.ip
+                "{token}{u}{token}{password_md5}{token}{ac_id}{token}{token}200{token}1{token}{info}"
             ));
             sha1.finalize()
         };
@@ -146,7 +128,6 @@ impl TUNetConnect {
             ("n", Cow::Borrowed("200")),
             ("type", Cow::Borrowed("1")),
             ("username", Cow::Owned(u.to_string())),
-            ("ip", Cow::Owned(self.ip.clone())),
             ("password", Cow::Owned(format!("{{MD5}}{password_md5}"))),
             ("info", Cow::Owned(info)),
             ("chksum", Cow::Owned(HEXLOWER.encode(&chksum))),
@@ -185,20 +166,16 @@ impl TUNetConnect {
     }
 
     pub async fn login(&self, u: &str, p: &str) -> NetHelperResult<String> {
-        let ac_id = match self.ac_id {
-            Some(ac_id) => ac_id,
-            None => self.get_ac_id().await.unwrap_or(1),
-        };
+        let ac_id = self.get_ac_id().await.unwrap_or(1);
         self.try_login(ac_id, u, p).await
     }
 
     pub async fn logout(&self, u: &str) -> NetHelperResult<String> {
         let params = [
             ("action", Cow::Borrowed("logout")),
-            ("ac_id", Cow::Owned(self.ac_id.unwrap_or(1).to_string())),
+            ("ac_id", Cow::Borrowed("1")),
             ("double_stack", Cow::Borrowed("1")),
             ("username", Cow::Owned(u.to_string())),
-            ("ip", Cow::Owned(self.ip.clone())),
             ("callback", Cow::Borrowed("callback")),
         ];
         let res = self
@@ -216,29 +193,6 @@ impl TUNetConnect {
     pub async fn flux(&self) -> NetHelperResult<NetFlux> {
         let res = self.client.request(Request::get(self.uri.flux_uri)).await?;
         res.text().await?.parse()
-    }
-
-    /// 通过系统 curl 绑定指定网卡请求 rad_user_info，
-    /// 使服务端按该网卡的源地址返回会话（rad_user_info 不认 ip 参数）
-    pub fn flux_via_iface(&self, iface: &str) -> NetHelperResult<NetFlux> {
-        let out = std::process::Command::new("curl")
-            .args([
-                "-s",
-                "--max-time",
-                "10",
-                "--interface",
-                iface,
-                self.uri.flux_uri,
-            ])
-            .output()
-            .map_err(|e| NetHelperError::Log(format!("执行 curl 失败：{e}")))?;
-        if !out.status.success() {
-            return Err(NetHelperError::Log(format!(
-                "请求失败：{}",
-                String::from_utf8_lossy(&out.stderr).trim()
-            )));
-        }
-        String::from_utf8_lossy(&out.stdout).parse()
     }
 }
 

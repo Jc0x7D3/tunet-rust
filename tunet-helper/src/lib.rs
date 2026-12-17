@@ -13,11 +13,9 @@ pub use nyquest::AsyncClient as HttpClient;
 use thiserror::Error;
 
 mod auth;
-pub mod netutil;
 pub mod suggest;
 
 pub use auth::TUNetConnect;
-pub use netutil::{Target, probe_ac_id, resolve_target};
 
 #[derive(Debug, Error)]
 pub enum NetHelperError {
@@ -31,10 +29,6 @@ pub enum NetHelperError {
     InvalidOrder,
     #[error("无法确定登录方式")]
     InvalidHost,
-    #[error("{0}")]
-    Device(String),
-    #[error("系统操作错误：{0}")]
-    Io(#[from] std::io::Error),
     #[error("网络请求错误：{0}")]
     Nyquest(#[from] nyquest::Error),
     #[error("JSON 解析错误：{0}")]
