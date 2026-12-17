@@ -1,0 +1,4 @@
+[env]
+# 让 vendored libcurl 在未显式指定 CAfile 时回退到 OpenSSL 默认证书路径，
+# 否则 nyquest 的 HTTPS 请求会因信任库为空而报 "unable to get local issuer certificate"
+CFLAGS = "-DCURL_CA_FALLBACK"

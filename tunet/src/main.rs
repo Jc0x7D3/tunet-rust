@@ -8,6 +8,7 @@ use commands::{TUNet, TUNetCommand};
 
 fn main() -> Result<()> {
     if std::env::args_os().count() == 1 {
+        #[cfg(not(target_os = "linux"))]
         return tunet_gui::start();
     }
     console::attach_or_alloc_console()?;

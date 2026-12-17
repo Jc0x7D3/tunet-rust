@@ -18,6 +18,36 @@ fn get_flux_color(&Flux(flux): &Flux, total: bool) -> Color {
     }
 }
 
+fn resolve_ip(spec: &str) -> Result<String> {
+    if spec.parse::<std::net::Ipv4Addr>().is_ok() {
+        return Ok(spec.to_string());
+    }
+    let out = std::process::Command::new("ip")
+        .args(["-4", "-o", "addr", "show", "dev", spec])
+        .output()?;
+    if !out.status.success() {
+        anyhow::bail!(
+            "读取网卡 {spec} 失败：{}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    for line in text.lines() {
+        let mut it = line.split_whitespace();
+        while let Some(w) = it.next() {
+            if w == "inet" {
+                if let Some(addr) = it.next() {
+                    let ip = addr.split('/').next().unwrap_or_default();
+                    if ip.parse::<std::net::Ipv4Addr>().is_ok() {
+                        return Ok(ip.to_string());
+                    }
+                }
+            }
+        }
+    }
+    anyhow::bail!("网卡 {spec} 上没有 IPv4 地址")
+}
+
 #[enum_dispatch(TUNetImpl)]
 pub trait TUNetCommand {
     fn run(&self) -> Result<()> {
@@ -62,6 +92,9 @@ struct Login {
     #[argh(option, short = 's')]
     /// 连接方式
     host: Option<NetState>,
+    #[argh(option, short = 'i')]
+    /// 认证目标 IP 或网卡名（留空则由服务端按来源 IP 判定）
+    ip: Option<String>,
 }
 
 impl TUNetCommand for Login {
@@ -69,7 +102,10 @@ impl TUNetCommand for Login {
         let client = create_http_client().await?;
         let mut reader = SettingsReader::new()?;
         let (u, p) = reader.read_ask_full()?;
-        let c = TUNetConnect::new_with_suggest(self.host, client).await?;
+        let mut c = TUNetConnect::new_with_suggest(self.host, client).await?;
+        if let Some(spec) = &self.ip {
+            c = c.with_ip(resolve_ip(spec)?);
+        }
         let res = c.login(&u, &p).await?;
         println!("{res}");
         reader.save(&u, &p)?;
@@ -84,6 +120,9 @@ struct Logout {
     #[argh(option, short = 's')]
     /// 连接方式
     host: Option<NetState>,
+    #[argh(option, short = 'i')]
+    /// 注销目标 IP 或网卡名（留空则由服务端按来源 IP 判定）
+    ip: Option<String>,
 }
 
 impl TUNetCommand for Logout {
@@ -91,7 +130,10 @@ impl TUNetCommand for Logout {
         let client = create_http_client().await?;
         let reader = SettingsReader::new()?;
         let u = reader.read_ask_username()?;
-        let c = TUNetConnect::new_with_suggest(self.host, client).await?;
+        let mut c = TUNetConnect::new_with_suggest(self.host, client).await?;
+        if let Some(spec) = &self.ip {
+            c = c.with_ip(resolve_ip(spec)?);
+        }
         let res = c.logout(&u).await?;
         println!("{res}");
         Ok(())

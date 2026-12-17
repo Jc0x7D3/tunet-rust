@@ -21,6 +21,7 @@ use crate::*;
 pub struct TUNetConnect {
     client: HttpClient,
     uri: &'static AuthConnectUri,
+    ip: String,
 }
 
 pub static AUTH_BASE64: LazyLock<GeneralPurpose> = LazyLock::new(|| {
@@ -44,7 +45,16 @@ impl TUNetConnect {
     }
 
     fn new_impl(client: HttpClient, uri: &'static AuthConnectUri) -> Self {
-        Self { client, uri }
+        Self {
+            client,
+            uri,
+            ip: String::new(),
+        }
+    }
+
+    pub fn with_ip(mut self, ip: impl Into<String>) -> Self {
+        self.ip = ip.into();
+        self
     }
 
     async fn challenge(&self, u: &str) -> NetHelperResult<String> {
@@ -53,7 +63,7 @@ impl TUNetConnect {
             &[
                 ("username", u),
                 ("double_stack", "1"),
-                ("ip", ""),
+                ("ip", self.ip.as_str()),
                 ("callback", "callback"),
             ],
         )
@@ -105,7 +115,7 @@ impl TUNetConnect {
         let encode_json = json!({
             "username": u,
             "password": p,
-            "ip": "",
+            "ip": self.ip.as_str(),
             "acid": ac_id,
             "enc_ver": "srun_bx1"
         });
@@ -117,7 +127,8 @@ impl TUNetConnect {
         let chksum = {
             let mut sha1 = Sha1::new();
             sha1.update(format!(
-                "{token}{u}{token}{password_md5}{token}{ac_id}{token}{token}200{token}1{token}{info}"
+                "{token}{u}{token}{password_md5}{token}{ac_id}{token}{}{token}200{token}1{token}{info}",
+                self.ip
             ));
             sha1.finalize()
         };
@@ -128,6 +139,7 @@ impl TUNetConnect {
             ("n", Cow::Borrowed("200")),
             ("type", Cow::Borrowed("1")),
             ("username", Cow::Owned(u.to_string())),
+            ("ip", Cow::Owned(self.ip.clone())),
             ("password", Cow::Owned(format!("{{MD5}}{password_md5}"))),
             ("info", Cow::Owned(info)),
             ("chksum", Cow::Owned(HEXLOWER.encode(&chksum))),
@@ -176,6 +188,7 @@ impl TUNetConnect {
             ("ac_id", Cow::Borrowed("1")),
             ("double_stack", Cow::Borrowed("1")),
             ("username", Cow::Owned(u.to_string())),
+            ("ip", Cow::Owned(self.ip.clone())),
             ("callback", Cow::Borrowed("callback")),
         ];
         let res = self
