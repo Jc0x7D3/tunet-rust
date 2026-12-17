@@ -22,6 +22,7 @@ pub struct TUNetConnect {
     client: HttpClient,
     uri: &'static AuthConnectUri,
     ip: String,
+    ac_id: Option<i32>,
 }
 
 pub static AUTH_BASE64: LazyLock<GeneralPurpose> = LazyLock::new(|| {
@@ -49,11 +50,17 @@ impl TUNetConnect {
             client,
             uri,
             ip: String::new(),
+            ac_id: None,
         }
     }
 
     pub fn with_ip(mut self, ip: impl Into<String>) -> Self {
         self.ip = ip.into();
+        self
+    }
+
+    pub fn with_ac_id(mut self, ac_id: i32) -> Self {
+        self.ac_id = Some(ac_id);
         self
     }
 
@@ -178,14 +185,17 @@ impl TUNetConnect {
     }
 
     pub async fn login(&self, u: &str, p: &str) -> NetHelperResult<String> {
-        let ac_id = self.get_ac_id().await.unwrap_or(1);
+        let ac_id = match self.ac_id {
+            Some(ac_id) => ac_id,
+            None => self.get_ac_id().await.unwrap_or(1),
+        };
         self.try_login(ac_id, u, p).await
     }
 
     pub async fn logout(&self, u: &str) -> NetHelperResult<String> {
         let params = [
             ("action", Cow::Borrowed("logout")),
-            ("ac_id", Cow::Borrowed("1")),
+            ("ac_id", Cow::Owned(self.ac_id.unwrap_or(1).to_string())),
             ("double_stack", Cow::Borrowed("1")),
             ("username", Cow::Owned(u.to_string())),
             ("ip", Cow::Owned(self.ip.clone())),
@@ -206,6 +216,29 @@ impl TUNetConnect {
     pub async fn flux(&self) -> NetHelperResult<NetFlux> {
         let res = self.client.request(Request::get(self.uri.flux_uri)).await?;
         res.text().await?.parse()
+    }
+
+    /// 通过系统 curl 绑定指定网卡请求 rad_user_info，
+    /// 使服务端按该网卡的源地址返回会话（rad_user_info 不认 ip 参数）
+    pub fn flux_via_iface(&self, iface: &str) -> NetHelperResult<NetFlux> {
+        let out = std::process::Command::new("curl")
+            .args([
+                "-s",
+                "--max-time",
+                "10",
+                "--interface",
+                iface,
+                self.uri.flux_uri,
+            ])
+            .output()
+            .map_err(|e| NetHelperError::Log(format!("执行 curl 失败：{e}")))?;
+        if !out.status.success() {
+            return Err(NetHelperError::Log(format!(
+                "请求失败：{}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            )));
+        }
+        String::from_utf8_lossy(&out.stdout).parse()
     }
 }
 
